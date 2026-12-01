@@ -128,6 +128,14 @@ details.rules summary{cursor:pointer;font-family:var(--f-display);color:var(--go
 .seat em.role.team{background:var(--gold);color:#2a1407}
 .seat em.role.opp{border:1px solid rgba(228,106,95,.6);color:#f0a49c}
 .teamring{animation:pulse 1.4s infinite alternate}
+.mb.ally .allyring{stroke:#f2d27e;stroke-width:3;stroke-dasharray:5 3}
+.teambar{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;max-width:680px;width:100%;margin:0 auto;background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:14px;padding:8px 12px;font-size:14px}
+.teambar .tside{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0}
+.teambar .tside.mine{background:linear-gradient(90deg,rgba(242,210,126,.22),rgba(242,210,126,.08));border:1px solid var(--gold);border-radius:99px;padding:3px 12px}
+.teambar .tside.mine b{color:var(--gold-2)}
+.teambar small{color:var(--muted);font-size:12px}
+.teambar .vs{color:#f0a49c;font-size:13px}
+.tdot{display:inline-block;width:14px;height:14px;border-radius:50%;flex:none}
 .gh{pointer-events:none;animation:pulse .8s infinite alternate}
 .ghhit{cursor:pointer}
 .drop{animation:drop .45s ease-out}
@@ -759,6 +767,7 @@ function buildBoard(svg, seat) {
     const g = sv('g', { class: 'mb' },
       sv('ellipse', { cx: 4, cy: 9, rx: 14, ry: 8, fill: '#000', opacity: .55, filter: 'url(#mblur)' }),
       sv('circle', { r: 24, fill: 'transparent' }),
+      sv('circle', { class: 'allyring', r: 22, fill: 'none', stroke: 'transparent' }),
       sv('circle', { class: 'ring', r: 21, fill: 'none', stroke: 'transparent' }),
       sv('circle', { r: 16, fill: `url(#mg${s})`, stroke: 'rgba(0,0,0,.35)', 'stroke-width': 1 }),
       sv('ellipse', { cx: -5, cy: -7, rx: 5.5, ry: 3.6, fill: '#fff', opacity: .75, transform: 'rotate(-25 -5 -7)' }),
@@ -821,6 +830,7 @@ function updateBoard(svg) {
     const can = nextT.has(mk(s, i));
     g.classList.toggle('pick', can); g.classList.toggle('click', can);
     g.classList.toggle('chosen', !!lastM && lastM[0] === s && lastM[1] === i);
+    { const ms0 = mySeat(); g.classList.toggle('ally', ms0 >= 0 && s === partner(ms0)); }
   }
   const gh = svg.querySelector('#ghosts'); gh.replaceChildren();
   if (lastM) for (const tok of nextT) {
@@ -854,6 +864,19 @@ function cardBack(x, y, w, h, ang) {
   return g;
 }
 let lastDrawnSeq = -1;
+function teamBar(ms) {
+  if (!T) return null;
+  const dot = i => el('i', { class: 'tdot', style: `background:radial-gradient(circle at 35% 30%,#fff9,${COLORS[i]} 35%,${DARK[i]})` });
+  const who = i => { const s = T.seats[i]; return !s || s.k === 'empty' ? 'مقعد فارغ' : seatLabel(s, i).replace(' (أنت)', ''); };
+  if (ms < 0) return el('div', { class: 'teambar' },
+    el('span', { class: 'tside' }, dot(0), who(0), ' + ', dot(2), who(2)), el('b', { class: 'vs', text: 'ضد' }),
+    el('span', { class: 'tside' }, dot(1), who(1), ' + ', dot(3), who(3)));
+  const p = partner(ms), o1 = (ms + 1) % 4, o2 = (ms + 3) % 4;
+  return el('div', { class: 'teambar' },
+    el('span', { class: 'tside mine' }, el('small', { text: 'فريقك' }), dot(ms), 'أنت', ' + ', dot(p), el('b', { text: 'شريكك: ' + who(p) })),
+    el('b', { class: 'vs', text: 'ضد' }),
+    el('span', { class: 'tside' }, el('small', { text: 'الخصوم' }), dot(o1), who(o1), ' + ', dot(o2), who(o2)));
+}
 function roleOf(i) {
   const ms = mySeat(); if (ms < 0 || !T || !T.seats[i] || T.seats[i].k === 'empty') return '';
   return i === ms ? 'أنت' : i === partner(ms) ? 'شريكك' : 'خصم';
@@ -877,7 +900,7 @@ function drawTeamTags(L) {
     const [x, y] = rot([233, 688], s);
     const g = sv('g', { transform: `translate(${x} ${y}) rotate(${ang})` });
     g.append(sv('rect', { x: -w / 2, y: -12, width: w, height: 24, rx: 12, fill: mine ? 'url(#gold)' : '#2a1407', stroke: mine ? '#6b4a12' : COLORS[s], 'stroke-width': 2, filter: 'url(#ds)' }));
-    const ta = { x: 0, y: 1, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 14, 'font-weight': 700, fill: mine ? '#2a1407' : '#f4eedb', 'font-family': 'IBM Plex Sans Arabic, system-ui', direction: 'rtl' };
+    const ta = { x: 0, y: 1, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': roleOf(s) === 'شريكك' ? 16 : 14, 'font-weight': 700, fill: mine ? '#2a1407' : '#f4eedb', 'font-family': 'IBM Plex Sans Arabic, system-ui', direction: 'rtl' };
     if (a360 === 180) ta.transform = 'rotate(180)';
     const t = sv('text', ta); t.textContent = txt; g.append(t);
     L.append(g);
@@ -1115,7 +1138,7 @@ function renderTable() {
       (isHost() || ms >= 0) ? el('button', { class: 'btn', onclick: () => act('reset') }, 'جولة جديدة') : '')));
   }
   const side = el('aside', { class: 'side' }, playBox(ms), seatsBox(ms), logBox());
-  const grid = el('div', { class: 'tgrid' }, el('div', { class: 'boardcol' }, wrap, handBand(ms)), side);
+  const grid = el('div', { class: 'tgrid' }, el('div', { class: 'boardcol' }, teamBar(ms), wrap, handBand(ms)), side);
   RT.replaceChildren(bar, netNote() || '', grid);
   const left = secsLeft();
   document.querySelectorAll('.tleft').forEach(e => { e.textContent = String(Math.max(0, left)); e.classList.toggle('low', left <= 5); });
