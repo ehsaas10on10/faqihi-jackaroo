@@ -657,7 +657,7 @@ function grad(type, id, attrs, stops) {
 }
 const LIGHT = ['#7fe0a8', '#ff9a8f', '#ffe7a0', '#9cc6ff'];
 function buildBoard(svg, seat) {
-  boardSeat = seat; marbleEls.length = 0;
+  boardSeat = seat; marbleEls.length = 0; prevM = null; stopAnim();
   svg.replaceChildren();
   const defs = sv('defs');
   COLORS.forEach((c, s) => defs.append(grad('radialGradient', 'mg' + s, { cx: '38%', cy: '32%', r: '72%', fx: '32%', fy: '26%' },
@@ -753,11 +753,49 @@ function tapState() {
   let lastM = null; for (const t of sel.taps) if (t[0] === 'm') lastM = [+t[1], +t[2]];
   return { opts, cands, nextT, lastM };
 }
+let prevM = null, animTimers = [], animating = new Set();
+const reduceMotion = (() => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; } })();
+function stopAnim() { animTimers.forEach(clearTimeout); animTimers = []; animating.clear(); }
+function placeMarble(s, i, p, quick) {
+  const g = marbleEls[s * 4 + i]; if (!g) return;
+  const [x, y] = posOf(s, i, p);
+  g.style.transition = quick ? 'transform .16s ease-in-out' : '';
+  g.style.transform = `translate(${x}px,${y}px)`;
+}
+function stepPath(a, b) {
+  if (a < 0 || b < 0) return null;
+  const d = b - a;
+  if (d > 0 && d <= 13) { const r = []; for (let p = a + 1; p <= b; p++) r.push(p); return r; }
+  if (a <= 63 && b <= 63 && (a - b + 64) % 64 === 4) { const r = []; let p = a; for (let k = 0; k < 4; k++) { p = (p + 63) % 64; r.push(p); } return r; }
+  return null;
+}
+function animateMoves(from, to) {
+  stopAnim();
+  const movers = [], captured = [];
+  for (let s = 0; s < 4; s++) for (let i = 0; i < 4; i++) {
+    if (from[s][i] === to[s][i]) continue;
+    (to[s][i] === -1 && from[s][i] >= 0 ? captured : movers).push([s, i]);
+  }
+  if (!movers.length && !captured.length) return;
+  for (const [s, i] of movers.concat(captured)) { animating.add(s * 4 + i); placeMarble(s, i, from[s][i], true); }
+  let t = 60;
+  const at = (ms, fn) => animTimers.push(setTimeout(fn, ms));
+  for (const [s, i] of movers) {
+    const path = reduceMotion ? null : stepPath(from[s][i], to[s][i]);
+    if (path) { for (const p of path) { at(t, () => placeMarble(s, i, p, true)); t += 210; } }
+    else { at(t, () => placeMarble(s, i, to[s][i])); t += 520; }
+    t += 120;
+  }
+  for (const [s, i] of captured) at(t, () => placeMarble(s, i, -1));
+  at(t + 600, () => { animating.clear(); });
+}
 function updateBoard(svg) {
   const m = toM(T.m), { nextT, lastM } = tapState();
+  if (prevM && prevM.flat().join() !== m.flat().join()) animateMoves(prevM, m);
+  prevM = m;
   for (let s = 0; s < 4; s++) for (let i = 0; i < 4; i++) {
-    const [x, y] = posOf(s, i, m[s][i]); const g = marbleEls[s * 4 + i];
-    g.style.transform = `translate(${x}px,${y}px)`;
+    const g = marbleEls[s * 4 + i];
+    if (!animating.has(s * 4 + i)) placeMarble(s, i, m[s][i]);
     const can = nextT.has(mk(s, i));
     g.classList.toggle('pick', can); g.classList.toggle('click', can);
     g.classList.toggle('chosen', !!lastM && lastM[0] === s && lastM[1] === i);
