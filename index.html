@@ -712,9 +712,27 @@ function buildBoard(svg, seat) {
     if (own != null) svg.append(sv('circle', { cx: x, cy: y, r: 23, fill: COLORS[own], opacity: .3 }));
     svg.append(hole(x, y, own != null ? COLORS[own] : null, own != null ? 4 : null));
   }
+  for (let i = 0; i < 64; i++) {
+    if (i % 16 === 15 || i % 4 !== 1) continue;
+    const [x1, y1] = cellPos(i), [x2, y2] = cellPos(i + 1), a = Math.atan2(y2 - y1, x2 - x1) * 180 / Math.PI;
+    svg.append(sv('path', { d: 'M-3 -5 L3 0 L-3 5', fill: 'none', stroke: '#f2d27e', 'stroke-width': 2.4, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', opacity: .85, transform: `translate(${(x1 + x2) / 2} ${(y1 + y2) / 2}) rotate(${a})` }));
+  }
   for (let s = 0; s < 4; s++) {
     const [ex, ey] = cellPos(s * 16 + 7), [hx, hy] = homePos(s, 0);
     svg.append(sv('line', { x1: ex, y1: ey, x2: hx, y2: hy, stroke: 'url(#gold)', 'stroke-width': 3, 'stroke-dasharray': '3 6', 'stroke-linecap': 'round' }));
+    { // arrowhead into the home lane
+      const a = Math.atan2(hy - ey, hx - ex), mx = (ex + hx) / 2, my = (ey + hy) / 2, c = Math.cos(a), n = Math.sin(a);
+      svg.append(sv('polygon', { points: [[mx + 9 * c, my + 9 * n], [mx - 6 * c - 7 * n, my - 6 * n + 7 * c], [mx - 6 * c + 7 * n, my - 6 * n - 7 * c]].map(q => q.join(',')).join(' '), fill: COLORS[s], stroke: '#f2d27e', 'stroke-width': 1.5 }));
+    }
+    { // start of the lap: arrow + label, pointing the way marbles travel
+      const [sx, sy] = cellPos(startCell(s)), ang = -90 * s + 90 * boardSeat;
+      const g = sv('g', { transform: `translate(${sx} ${sy}) rotate(${ang})`, class: 'startmark' });
+      g.append(sv('path', { d: 'M4 -38 H30 V-45 L46 -34 L30 -23 V-30 H4 Z', fill: COLORS[s], stroke: '#f2d27e', 'stroke-width': 2, 'stroke-linejoin': 'round', filter: 'url(#ds)' }));
+      const r = ang * Math.PI / 180, tx = sx + 25 * Math.cos(r) + 64 * Math.sin(r), ty = sy + 25 * Math.sin(r) - 64 * Math.cos(r);
+      const t = sv('text', { x: tx, y: ty, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 15, 'font-weight': 700, fill: '#f2d27e', 'font-family': 'IBM Plex Sans Arabic, system-ui', direction: 'rtl' });
+      t.textContent = 'البداية';
+      svg.append(g, t);
+    }
     const [ax, ay] = homePos(s, 0), [bx2, by2] = homePos(s, 3);
     svg.append(sv('line', { x1: ax, y1: ay, x2: bx2, y2: by2, stroke: COLORS[s], 'stroke-width': 46, 'stroke-linecap': 'round', opacity: .22 }));
     for (let k = 0; k < 4; k++) { const [x, y] = homePos(s, k); svg.append(hole(x, y, COLORS[s], 2.6)); }
@@ -862,7 +880,7 @@ function tap(tok) {
   sel.taps = [...sel.taps, tok];
   const { cands } = tapState();
   if (!cands.length) { sel.taps.pop(); return; }
-  if (cands.length === 1) { const c = cands[0]; playIt(c.ci, c.next, c.label); }
+  if (cands.length === 1 && cands[0].taps.length === sel.taps.length) { const c = cands[0]; playIt(c.ci, c.next, c.label); }
   renderTable();
 }
 function clickMarble(s, i) {
