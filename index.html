@@ -124,6 +124,10 @@ details.rules summary{cursor:pointer;font-family:var(--f-display);color:var(--go
 .snap:hover{border-color:var(--gold)}
 .snap b{color:#fffc00;letter-spacing:.04em;margin-inline-start:4px}
 .snapic{width:34px;height:34px;border-radius:10px;background:#fffc00;display:grid;place-items:center;flex:none}
+.seat em.role{font-style:normal;font-size:11px;font-weight:700;border-radius:99px;padding:0 8px;margin-inline-start:6px;vertical-align:middle}
+.seat em.role.team{background:var(--gold);color:#2a1407}
+.seat em.role.opp{border:1px solid rgba(228,106,95,.6);color:#f0a49c}
+.teamring{animation:pulse 1.4s infinite alternate}
 .gh{pointer-events:none;animation:pulse .8s infinite alternate}
 .ghhit{cursor:pointer}
 .drop{animation:drop .45s ease-out}
@@ -324,7 +328,7 @@ function movesFor(m, seat, card, ci) {
     case 'J':
       for (let i = 0; i < 4; i++) {
         const p = m[c][i]; if (p <= 0 || p > 63) continue;
-        for (let t = 0; t < 4; t++) { if (t === c) continue; for (let j = 0; j < 4; j++) {
+        for (let t = 0; t < 4; t++) { if (t === c || t === partner(c)) continue; for (let j = 0; j < 4; j++) {
           const q = m[t][j]; if (q <= 0 || q > 63) continue;
           const a = cellOf(c, p), b = cellOf(t, q), nx = clone(m);
           nx[c][i] = (b - startCell(c) + 64) % 64; nx[t][j] = (a - startCell(t) + 64) % 64;
@@ -850,8 +854,38 @@ function cardBack(x, y, w, h, ang) {
   return g;
 }
 let lastDrawnSeq = -1;
+function roleOf(i) {
+  const ms = mySeat(); if (ms < 0 || !T || !T.seats[i] || T.seats[i].k === 'empty') return '';
+  return i === ms ? 'أنت' : i === partner(ms) ? 'شريكك' : 'خصم';
+}
+function drawTeamTags(L) {
+  const ms = mySeat();
+  for (let s = 0; s < 4; s++) {
+    const seat = T.seats[s]; if (!seat || seat.k === 'empty') continue;
+    const ang = -90 * s + 90 * boardSeat, a360 = ((ang % 360) + 360) % 360;
+    const mine = ms >= 0 && s % 2 === ms % 2;
+    if (mine) {
+      const ring = sv('g', { transform: `rotate(${ang} 500 500)` });
+      ring.append(sv('rect', { x: 158, y: 694, width: 150, height: 150, rx: 32, fill: 'none', stroke: '#f2d27e', 'stroke-width': 3, 'stroke-dasharray': '10 6', class: 'teamring' }));
+      L.append(ring);
+    }
+    const role = ms >= 0 ? roleOf(s) : TEAM[s % 2];
+    let nm = s === ms ? '' : seatLabel(seat, s).replace(' (أنت)', '');
+    if (nm.length > 12) nm = nm.slice(0, 11) + '…';
+    const txt = role + (nm ? ' · ' + nm : '');
+    const w = Math.min(176, 34 + txt.length * 8.6);
+    const [x, y] = rot([233, 688], s);
+    const g = sv('g', { transform: `translate(${x} ${y}) rotate(${ang})` });
+    g.append(sv('rect', { x: -w / 2, y: -12, width: w, height: 24, rx: 12, fill: mine ? 'url(#gold)' : '#2a1407', stroke: mine ? '#6b4a12' : COLORS[s], 'stroke-width': 2, filter: 'url(#ds)' }));
+    const ta = { x: 0, y: 1, 'text-anchor': 'middle', 'dominant-baseline': 'central', 'font-size': 14, 'font-weight': 700, fill: mine ? '#2a1407' : '#f4eedb', 'font-family': 'IBM Plex Sans Arabic, system-ui', direction: 'rtl' };
+    if (a360 === 180) ta.transform = 'rotate(180)';
+    const t = sv('text', ta); t.textContent = txt; g.append(t);
+    L.append(g);
+  }
+}
 function drawTableCards(svg) {
   const L = svg.querySelector('#tcards'); L.replaceChildren();
+  drawTeamTags(L);
   const label = (tableName(T) ? tableName(T) + ' · ' : '') + 'طاولة رقم ' + code;
   const pw = Math.min(560, 90 + label.length * 13);
   L.append(sv('rect', { x: 500 - pw / 2, y: 47, width: pw, height: 40, rx: 12, fill: '#2a1407', stroke: 'url(#gold)', 'stroke-width': 3, filter: 'url(#ds)' }));
@@ -944,7 +978,8 @@ function rulesBox() {
   return el('details', { class: 'rules' },
     el('summary', { text: 'قواعد اللعب' }),
     el('ul', {},
-      li('الفرق:', 'أربعة لاعبين في فريقين. الأخضر مع الذهبي، والأحمر مع الأزرق. الشريك يجلس مقابلك.'),
+      li('الفرق:', 'أربعة لاعبين في فريقين. الأخضر مع الذهبي، والأحمر مع الأزرق. الشريك يجلس مقابلك، ومكتوب عنده «شريكك» على اللوحة.'),
+      li('كرات الشريك:', 'لا تلعب بكرات شريكك إلا بعد إدخال كراتك الأربع إلى البيت. ولا يمكن تبديل J مع كرة الشريك.'),
       li('الهدف:', 'أدخل كراتك الأربع إلى بيتك الملوّن، ثم ساعد شريكك. يفوز الفريق الذي تدخل كراته الثماني أولاً.'),
       li('التوزيع:', 'أربع أوراق لكل لاعب في كل دور. تلعب ورقة واحدة في دورك.'),
       li('A:', 'إخراج كرة إلى خانة البداية، أو التحرك 1 أو 11.'),
@@ -1103,7 +1138,7 @@ function seatsBox(ms) {
     const on = s.k === 'human' && online.has(s.id);
     return el('div', { class: 'seat' + (T.status === 'playing' && T.turn === i ? ' turn' : '') },
       el('span', { class: 'sw', style: `background:radial-gradient(circle at 35% 30%,#fff9,${COLORS[i]} 30%,${DARK[i]})` }),
-      el('div', { class: 'nm' }, el('span', { text: seatLabel(s, i) }), s.k === 'human' ? el('i', { class: 'on' + (on ? '' : ' off'), title: on ? 'متصل' : 'غير متصل' }) : null,
+      el('div', { class: 'nm' }, el('span', { text: seatLabel(s, i) }), roleOf(i) ? el('em', { class: 'role ' + (roleOf(i) === 'خصم' ? 'opp' : 'team'), text: roleOf(i) }) : null, s.k === 'human' ? el('i', { class: 'on' + (on ? '' : ' off'), title: on ? 'متصل' : 'غير متصل' }) : null,
         el('small', { text: `${CNAME[i]} · ${TEAM[i % 2]}` + (T.status !== 'lobby' ? ` · في البيت ${home}/4` + (T.status === 'playing' ? ` · أوراق ${handOf(T, i).length}` : '') : '') })),
       el('div', { class: 'bs' }, btns));
   });
